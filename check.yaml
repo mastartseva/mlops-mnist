@@ -1,0 +1,21 @@
+# Предварительный формат. Имена, регистр и вложенность всех полей
+# требуют сверки с оригинальной схемой проверяющей системы.
+transport: HTTP
+port: 8080
+request: requests/infer.json
+model: digits
+bonuses:
+  rollout:
+    from: ghcr.io/mastartseva/mlops-mnist:1.0.0
+    to: ghcr.io/mastartseva/mlops-mnist:1.1.0
+    metadata: /v2
+  hpa:
+    name: inference
+    minReplicas: 2
+    maxReplicas: 3
+  featureDatabase:
+    secret: inference-db
+    service: features
+    port: 6379
+    key: invert
+    values: ["0", "1"]

@@ -5,7 +5,7 @@ version() {
   for attempt in {1..10}; do
     if kubectl exec deployment/inference -- python -c "
 import json,urllib.request as u
-m=json.load(u.urlopen('http://inference:8080/v2/models/digits'))
+m=json.load(u.urlopen('http://inference:8080/v2/models/digits',timeout=3))
 print(m['name'],m['versions'])
 assert m['versions']==['$1'] and m['name']=='digits'"; then return 0; fi
     sleep 1
@@ -18,7 +18,7 @@ feature() {
 predict() {
   kubectl exec -i deployment/inference -- python -c '
 import json,sys,urllib.request as u
-r=json.load(u.urlopen(u.Request("http://inference:8080/v2/models/digits/infer",sys.stdin.buffer.read(),{"Content-Type":"application/json"})))
+r=json.load(u.urlopen(u.Request("http://inference:8080/v2/models/digits/infer",sys.stdin.buffer.read(),{"Content-Type":"application/json"}),timeout=5))
 a=r["outputs"][0]["data"]
 print(a.index(max(a)))' < requests/infer.json
 }
