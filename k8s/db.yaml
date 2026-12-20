@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Service
+metadata: {name: features}
+spec:
+  selector: {app: features}
+  ports:
+    - {port: 6379}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: features}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: features}
+  template:
+    metadata:
+      labels: {app: features}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          args: [redis-server, "--requirepass", "$(REDIS_PASSWORD)"]
+          envFrom:
+            - secretRef: {name: inference-db}
+          readinessProbe:
+            tcpSocket: {port: 6379}

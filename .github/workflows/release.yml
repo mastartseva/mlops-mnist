@@ -14,8 +14,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
       - run: |
@@ -25,7 +25,7 @@ jobs:
           uvicorn app.main:app --port 8080 --no-access-log &
           pid=$!
           trap 'kill "$pid"' EXIT
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/v2/health/ready
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/v2/health/ready
           python tests/api.py
       - name: Build and verify both AMD64 containers
         run: |
@@ -36,7 +36,7 @@ jobs:
             test "$size" -lt 1000000000
             docker run --rm $IMAGE:$v pip list
             docker run -d --name test-api -p 8080:8080 $IMAGE:$v
-            curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/v2/health/ready
+            curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/v2/health/ready
             EXPECT=$v python tests/api.py
             docker rm -f test-api
           done
