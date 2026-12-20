@@ -1,0 +1,50 @@
+name: Test and publish
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['reports/**', 'README.md', 'k8s/**', 'check.yaml']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  IMAGE: ghcr.io/mastartseva/mlops-mnist
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: |
+          pip install -r requirements.txt
+          pip check
+          python -m app.model
+          uvicorn app.main:app --port 8080 --no-access-log &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/v2/health/ready
+          python tests/api.py
+      - name: Build and verify both AMD64 containers
+        run: |
+          for v in 1.0.0 1.1.0; do
+            docker build --build-arg VERSION=$v -t $IMAGE:$v .
+            size=$(docker image inspect -f '{{.Size}}' $IMAGE:$v)
+            echo "$v $size bytes"
+            test "$size" -lt 1000000000
+            docker run --rm $IMAGE:$v pip list
+            docker run -d --name test-api -p 8080:8080 $IMAGE:$v
+            curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8080/v2/health/ready
+            EXPECT=$v python tests/api.py
+            docker rm -f test-api
+          done
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for v in 1.0.0 1.1.0; do
+            if ! docker manifest inspect $IMAGE:$v >/dev/null 2>&1; then
+              docker push $IMAGE:$v
+            fi
+          done
