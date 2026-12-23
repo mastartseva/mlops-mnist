@@ -5,14 +5,15 @@ from contextlib import asynccontextmanager
 
 import numpy as np
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from .model import load
 
 NAME = os.getenv("MODEL_NAME", "mnist")
-VERSION = os.getenv("SERVICE_VERSION", "1.0.0")
+SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.1")
+VERSION = "12"
 BASE = "/v2/models/{name}"
 V = BASE + "/versions/{version}"
 
@@ -32,6 +33,11 @@ async def error(request, exc):
     return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code)
 
 
+@app.exception_handler(Exception)
+async def unexpected(request, exc):
+    return JSONResponse({"error": "Internal server error"}, status_code=500)
+
+
 def resolve(name, version):
     if name != NAME or version != VERSION:
         raise HTTPException(404, "Unknown model or version")
@@ -42,32 +48,32 @@ def resolve(name, version):
 
 @app.get("/v2")
 def server():
-    return dict(name="mnist-onnx", version=VERSION, extensions=[])
+    return dict(name="mnist-onnx", version=SERVICE_VERSION, extensions=[])
 
 
 @app.get("/v2/health/live")
 def live():
-    return Response()
+    return {"live": True}
 
 
 @app.get("/v2/health/ready")
 def ready():
     resolve(NAME, VERSION)
-    return Response()
+    return {"ready": True}
 
 
 @app.get(BASE + "/ready")
 @app.get(V + "/ready")
 def model_ready(name: str, version: str = VERSION):
     resolve(name, version)
-    return Response()
+    return {"name": name, "ready": True}
 
 
 @app.get(BASE)
 @app.get(V)
 def metadata(name: str, version: str = VERSION):
     _, x, y = resolve(name, version)
-    return dict(name=name, versions=[VERSION], platform="onnx", inputs=[x], outputs=[y])
+    return dict(name=name, versions=[VERSION], platform="onnx_onnxv1", inputs=[x], outputs=[y])
 
 
 def inverted():
@@ -95,16 +101,20 @@ def require(ok):
         raise ValueError()
 
 
+def reject_constant(value):
+    raise ValueError(value)
+
+
 def predict(raw, model):
     engine, x, y = model
     try:
-        body = json.loads(raw)
+        body = json.loads(raw, parse_constant=reject_constant)
         tensor, = body["inputs"]
         output, = body.get("outputs", [{"name": y["name"]}])
         require(output["name"] == y["name"])
         for obj in (body, tensor, output):
             params = obj.get("parameters", {})
-            require(isinstance(params, dict) and all(type(v) in (str, int, bool)
+            require(isinstance(params, dict) and all(type(v) in (str, int, bool, float)
                                                      for v in params.values()))
         if "id" in body:
             require(isinstance(body["id"], str))

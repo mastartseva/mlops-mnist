@@ -21,21 +21,29 @@ def call(path, body=None, status=200):
         assert e.code == status and json.load(e)["error"], (path, e.code)
 
 
-version = call("")["version"]
-assert version == os.getenv("EXPECT", version)
+service = call("")["version"]
+assert service == os.getenv("EXPECT", service)
+legacy = service in ("1.0.0", "1.1.0")
+version = service if legacy else "12"
 meta = call(base)
 x, = meta["inputs"]
 y, = meta["outputs"]
 assert meta["name"] == base.split("/")[-1] and meta["versions"] == [version]
 assert x == dict(name="Input3", datatype="FP32", shape=[1, 1, 28, 28])
 assert y == dict(name="Plus214_Output_0", datatype="FP32", shape=[1, 10])
-call("/health/live")
-call("/health/ready")
+live = call("/health/live")
+ready = call("/health/ready")
+if not legacy:
+    assert live == {"live": True}
+    assert ready == {"ready": True}
+    assert meta["platform"] == "onnx_onnxv1"
 sample = json.load(open("requests/infer.json"))
 for path in (base, base + "/versions/" + version):
     assert call(path) == meta
-    call(path + "/ready")
-    result = call(path + "/infer", sample)
+    model_ready = call(path + "/ready")
+    if not legacy:
+        assert model_ready == {"name": meta["name"], "ready": True}
+    result = call(path + "/infer", sample if legacy else dict(sample, parameters={"scale": 0.5}))
     scores = result["outputs"][0]["data"]
     assert scores.index(max(scores)) == 1 and result["id"] == "digit"
     assert result["model_version"] == version
@@ -47,7 +55,7 @@ n = math.prod(x["shape"])
 valid = dict(x, data=[0] * n)
 for bad in (b"{", {}, b"null", [], {"inputs": []},
             {"inputs": [x]}, dict(sample, id=1), dict(sample, outputs=[{}]),
-            dict(sample, parameters=[]), dict(sample, inputs=[valid, valid])):
+            sample if legacy else dict(sample, parameters=[]), dict(sample, inputs=[valid, valid])):
     call(base + "/infer", bad, 400)
 for patch in (dict(shape=[n]), dict(shape=[True, 1, 28, 28]), dict(name="other"),
               dict(datatype="INT32"), *(dict(data=d) for d in
@@ -73,4 +81,4 @@ def fuzz(seed):
 with ThreadPoolExecutor(8) as pool:
     values = list(pool.map(fuzz, range(64)))
 assert values[0] == fuzz(0) and values[0] != values[1]
-print(version, "OK: health, metadata, infer, errors, 64 random requests / 8 threads")
+print(service, "OK: health, metadata, infer, errors, 64 random requests / 8 threads")

@@ -22,28 +22,28 @@ jobs:
           pip install -r requirements.txt
           pip check
           python -m app.model
-          uvicorn app.main:app --port 8080 --no-access-log &
+          python -m app.serve &
           pid=$!
           trap 'kill "$pid"' EXIT
           curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/v2/health/ready
           python tests/api.py
-      - name: Build and verify both AMD64 containers
+      - name: Build and verify AMD64 container
         run: |
-          for v in 1.0.0 1.1.0; do
+          for v in 1.0.1; do
             docker build --build-arg VERSION=$v -t $IMAGE:$v .
             size=$(docker image inspect -f '{{.Size}}' $IMAGE:$v)
             echo "$v $size bytes"
             test "$size" -lt 1000000000
             docker run --rm $IMAGE:$v pip list
             docker run -d --name test-api -p 8080:8080 $IMAGE:$v
-            curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/v2/health/ready
+            docker exec test-api python -c "import json,urllib.request as u; assert json.load(u.urlopen('http://127.0.0.1:8080/v2/health/ready',timeout=10))['ready']"
             EXPECT=$v python tests/api.py
             docker rm -f test-api
           done
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for v in 1.0.0 1.1.0; do
+          for v in 1.0.1; do
             if ! docker manifest inspect $IMAGE:$v >/dev/null 2>&1; then
               docker push $IMAGE:$v
             fi
