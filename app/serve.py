@@ -1,8 +1,13 @@
 """Queue early connections while Uvicorn loads the model."""
 import socket
+import sys
 
 if __name__ == "__main__":
-    with socket.create_server(("0.0.0.0", 8080), backlog=128) as listener:
+    if sys.argv[1:] == ["3"]:
+        listener = socket.socket(fileno=3)
+    else:
+        listener = socket.create_server(("0.0.0.0", 8080), backlog=128)
+    with listener:
         import uvicorn
 
         config = uvicorn.Config("app.main:app", access_log=False)

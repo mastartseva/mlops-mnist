@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 from .model import load
 
 NAME = os.getenv("MODEL_NAME", "mnist")
-SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.1")
+SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.2")
 VERSION = "12"
 BASE = "/v2/models/{name}"
 V = BASE + "/versions/{version}"
