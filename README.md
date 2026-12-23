@@ -1,26 +1,32 @@
 # MNIST · MLOps HW1 и HW2
 
-CPU-сервис для одной картинки 28×28. [Оригинал FP32](https://huggingface.co/onnxmodelzoo/mnist-12) зафиксирован в `app/model.py` по ревизии и SHA-256. В комплекте неизменённый файл и лицензия по метаданным Hugging Face. При старте выполняются проверка суммы, полная проверка графа и пробный запуск [ReferenceEvaluator](https://onnx.ai/onnx/api/reference.html). Если любой этап не прошёл, сервер не начинает принимать запросы.
+CPU-сервис для одной картинки 28×28. [Оригинал FP32](https://huggingface.co/onnxmodelzoo/mnist-12) зафиксирован в `app/model.py` по ревизии и SHA-256. В комплекте неизменённый файл и лицензия по метаданным Hugging Face. При старте выполняются проверка суммы, полная проверка графа и пробный запуск [ReferenceEvaluator](https://onnx.ai/onnx/api/reference.html). В Docker небольшая программа на C открывает порт 8080 перед запуском Python и передаёт сокет Uvicorn. Компилятор остаётся в отдельной стадии сборки. Ранний запрос ожидает в очереди TCP. Сервис отвечает только после успешного прогрева. При ошибке запуска процесс завершается.
 
 ## HW1 · из корня проекта
+
+| Образ Linux AMD64 | Тип | Имя модели | Порт |
+|---|---|---|---|
+| ghcr.io/mastartseva/mlops-mnist:1.0.2 | rest | mnist | 8080 |
+
+Версия сервиса 1.0.2, версия модели 12. Для запуска опубликованной сборки используйте `docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 ghcr.io/mastartseva/mlops-mnist:1.0.2`.
+
+Локальный запуск без контейнера
 
 ```bash
 python3.14 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python -m app.model
-uvicorn app.main:app --port 8080
+python -m app.serve
 ```
 
 Альтернативный запуск в Docker на свободном порту 8080, включая локальную сборку на Apple Silicon.
 
 ```bash
 export R=ghcr.io/mastartseva/mlops-mnist
-for v in 1.0.0 1.1.0; do
-  docker build --build-arg VERSION=$v -t $R:$v .
-done
-docker run --rm -d --name digits-api --cpus=4 --memory=2g -p 127.0.0.1:8080:8080 $R:1.0.0
-docker image inspect -f '{{.Size}}' $R:1.0.0
+docker build -t $R:1.0.2 .
+docker run --rm -d --name digits-api --cpus=4 --memory=2g -p 127.0.0.1:8080:8080 $R:1.0.2
+docker image inspect -f '{{.Size}}' $R:1.0.2
 docker exec digits-api pip list
 ```
 
@@ -28,30 +34,32 @@ docker exec digits-api pip list
 
 ```bash
 curl -fsS localhost:8080/v2
-curl -fsS localhost:8080/v2/models/mnist/versions/1.0.0
+curl -fsS localhost:8080/v2/models/mnist/versions/12
 curl -fsS localhost:8080/v2/models/mnist/infer -H 'Content-Type: application/json' --data-binary @requests/infer.json
 python3 tests/api.py
 python3 scripts/load.py
+# Для Docker проверьте пять стартов с одним запросом на каждый контейнер
+python3 tests/startup.py ghcr.io/mastartseva/mlops-mnist:1.0.2
 # Для Docker после теста
 docker stop digits-api
 ```
 
-[REST OIP](https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_rest.md) принимает Input3 FP32 [1,1,28,28] в плоском или вложенном виде. Для распознавания используйте белую цифру на чёрном фоне, интенсивности 0–1. Ответ Plus214_Output_0 FP32 [1,10] содержит логиты. Индекс максимума для примера равен 1. Запрос с id получает тот же id. Некорректный ввод даёт 400, неизвестная версия или модель 404, ошибка чтения признака 503. Проверки live и ready возвращают HTTP 200 без тела. Сервер использует MODEL_NAME и MODEL_PATH с умолчаниями mnist и models/mnist-12.onnx.
+[REST OIP](https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_rest.md) принимает Input3 FP32 [1,1,28,28] в плоском или вложенном виде. Для распознавания используйте белую цифру на чёрном фоне, интенсивности 0–1. Ответ Plus214_Output_0 FP32 [1,10] содержит логиты. Индекс максимума для примера равен 1. Запрос с id получает тот же id. Некорректный ввод даёт 400, неизвестная версия или модель 404, ошибка чтения признака 503. Проверки live и ready возвращают HTTP 200 с JSON. Сервер использует MODEL_NAME и MODEL_PATH с умолчаниями mnist и models/mnist-12.onnx.
 
 ## Публикация
 
-[Actions](https://github.com/mastartseva/mlops-mnist/actions) запускается при push кода в main или вручную через Run workflow. PR проходит проверки без публикации. После тестов двух Linux AMD64 контейнеров workflow отправляет отсутствующие теги через [GITHUB_TOKEN](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). Для нового релиза задайте новые номера в workflow и манифестах. Для первой публикации проверьте Packages → mlops-mnist → Package settings → Change visibility → Public. Анонимная проверка на Mac с Docker Desktop:
+[Actions](https://github.com/mastartseva/mlops-mnist/actions) запускается при push кода в main или вручную через Run workflow. PR проходит проверки без публикации. После тестов Linux AMD64 workflow публикует новый тег через [GITHUB_TOKEN](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). Для нового релиза задайте новые номера в workflow и манифестах. Для первой публикации проверьте Packages → mlops-mnist → Package settings → Change visibility → Public. Анонимная проверка на Mac с Docker Desktop:
 
 ```bash
 cfg=$(mktemp -d)
-for v in 1.0.0 1.1.0; do
+for v in 1.0.2; do
   docker --config "$cfg" manifest inspect ghcr.io/mastartseva/mlops-mnist:$v
 done
 ```
 
 ## HW2 · отдельный одноузловой Kind
 
-Нужны Docker, kubectl, kind, openssl и доступ к Hugging Face. Используйте один терминал с отдельным KUBECONFIG. Для [Kind](https://kind.sigs.k8s.io/docs/user/quick-start/) на ARM сначала соберите обе версии локально, как выше. На AMD64 с публичным GHCR пропустите цикл загрузки. Нужен StorageClass по умолчанию. RWO позволяет нескольким Pod читать том на одном узле.
+Нужны Docker, kubectl, kind, openssl и доступ к Hugging Face. Используйте один терминал с отдельным KUBECONFIG. Для [Kind](https://kind.sigs.k8s.io/docs/user/quick-start/) на ARM соберите исходные версии HW2 из коммита 9086368 командой `for v in 1.0.0 1.1.0; do git archive 9086368 | docker build --build-arg VERSION=$v -t ghcr.io/mastartseva/mlops-mnist:$v -; done` в Git-клоне. На AMD64 с публичным GHCR пропустите цикл загрузки. Нужен StorageClass по умолчанию. RWO позволяет нескольким Pod читать том на одном узле.
 
 ```bash
 export KUBECONFIG="$(mktemp -d)/config"
@@ -99,4 +107,4 @@ unset KUBECONFIG
 
 ## Сдача
 
-Передайте ссылку на репозиторий, тег ghcr.io/mastartseva/mlops-mnist:1.0.0, каталог k8s, scripts/deploy.sh, requests/infer.json и [отчёт о нагрузке](reports/load.md). Для демонстрации бонусов используйте verify.sh и scale.sh. Сверьте **все поля check.yaml** с шаблоном курса перед автопроверкой. Исходная схема и точное определение бонуса БД недоступны. [Аудит](reports/acceptance.md) отделяет локальные результаты от проверки преподавателем.
+Передайте ссылку на репозиторий, тег ghcr.io/mastartseva/mlops-mnist:1.0.2, каталог k8s, scripts/deploy.sh, requests/infer.json и [отчёт о нагрузке](reports/load-1.0.2.md). Для демонстрации бонусов используйте verify.sh и scale.sh. Сверьте **все поля check.yaml** с шаблоном курса перед автопроверкой. Исходная схема и точное определение бонуса БД недоступны. [Аудит](reports/acceptance.md) отделяет локальные результаты от проверки преподавателем.
