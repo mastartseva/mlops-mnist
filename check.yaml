@@ -1,21 +1,12 @@
-# Предварительный формат. Имена, регистр и вложенность всех полей
-# требуют сверки с оригинальной схемой проверяющей системы.
-transport: HTTP
+transport: http
 port: 8080
 request: requests/infer.json
-model: digits
-bonuses:
-  rollout:
-    from: ghcr.io/mastartseva/mlops-mnist:1.0.0
-    to: ghcr.io/mastartseva/mlops-mnist:1.1.0
-    metadata: /v2
-  hpa:
-    name: inference
-    minReplicas: 2
-    maxReplicas: 3
-  featureDatabase:
-    secret: inference-db
-    service: features
-    port: 6379
-    key: invert
-    values: ["0", "1"]
+updateImage: ghcr.io/mastartseva/mlops-mnist:1.1.0
+hpa: true
+db:
+  output: Plus214_Output_0
+  keys: [REDIS_PASSWORD]
+  deployment: features
+  mutate: ["sh", "-c", "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli SET invert 1"]
+  before: [-5.591682434082031, 13.480313301086426, -4.954529762268066, -3.3561882972717285, 2.5630807876586914, -4.491692066192627, -4.718484878540039, 0.84133380651474, -2.397915840148926, -3.9735183715820312]
+  after: [-0.9400272369384766, 3.5132272243499756, 0.5234383344650269, -5.716160297393799, 3.5805437564849854, 0.5378821492195129, -1.139297604560852, 1.354864478111267, -2.5563600063323975, -3.300673246383667]

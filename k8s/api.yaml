@@ -18,6 +18,12 @@ spec:
     metadata:
       labels: {app: inference}
     spec:
+      initContainers:
+        - name: wait-for-model
+          image: ghcr.io/mastartseva/mlops-mnist:1.0.0
+          command: ["sh", "-ec", "until test -s /data/mnist.onnx; do sleep 1; done"]
+          volumeMounts:
+            - {name: data, mountPath: /data, readOnly: true}
       containers:
         - name: inference
           image: ghcr.io/mastartseva/mlops-mnist:1.0.0

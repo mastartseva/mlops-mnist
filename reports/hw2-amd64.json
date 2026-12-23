@@ -1,0 +1,59 @@
+{
+  "user": "student",
+  "index": "",
+  "run": "76786f20760786c138d3984a",
+  "started": "2026-12-23T13:36:21.260264712Z",
+  "score": 13,
+  "max": 13,
+  "stage": "finished",
+  "checks": [
+    {
+      "test": "deployment",
+      "points": 2,
+      "max": 2,
+      "status": "PASS"
+    },
+    {
+      "test": "service",
+      "points": 2,
+      "max": 2,
+      "status": "PASS"
+    },
+    {
+      "test": "probes",
+      "points": 2,
+      "max": 2,
+      "status": "PASS"
+    },
+    {
+      "test": "pvc",
+      "points": 2,
+      "max": 2,
+      "status": "PASS"
+    },
+    {
+      "test": "config",
+      "points": 2,
+      "max": 2,
+      "status": "PASS"
+    },
+    {
+      "test": "update",
+      "points": 1,
+      "max": 1,
+      "status": "PASS"
+    },
+    {
+      "test": "database",
+      "points": 1,
+      "max": 1,
+      "status": "PASS"
+    },
+    {
+      "test": "hpa",
+      "points": 1,
+      "max": 1,
+      "status": "PASS"
+    }
+  ]
+}
