@@ -1,14 +1,14 @@
 # MNIST · MLOps HW1 и HW2
 
-CPU-сервис для одной картинки 28×28. [Оригинал FP32](https://huggingface.co/onnxmodelzoo/mnist-12) зафиксирован в `app/model.py` по ревизии и SHA-256. В комплекте неизменённый файл и лицензия по метаданным Hugging Face. При старте выполняются проверка суммы, полная проверка графа и пробный запуск [ReferenceEvaluator](https://onnx.ai/onnx/api/reference.html). В Docker небольшая программа на C открывает порт 8080 перед запуском Python и передаёт сокет Uvicorn. Компилятор остаётся в отдельной стадии сборки. Ранний запрос ожидает в очереди TCP. Сервис отвечает только после успешного прогрева. При ошибке запуска процесс завершается.
+CPU-сервис для одной картинки 28×28. [Оригинал FP32](https://huggingface.co/onnxmodelzoo/mnist-12) зафиксирован в `app/model.py` по ревизии и SHA-256. В комплекте неизменённый файл и лицензия по метаданным Hugging Face. При старте выполняются проверка суммы, полная проверка графа и пробный запуск [ReferenceEvaluator](https://onnx.ai/onnx/api/reference.html). Uvicorn запускает FastAPI напрямую на порту 8080. Загрузка и прогрев модели завершаются до приёма запросов. При ошибке запуска процесс завершается.
 
 ## HW1 · из корня проекта
 
 | Образ Linux AMD64 | Тип | Имя модели | Порт |
 |---|---|---|---|
-| ghcr.io/mastartseva/mlops-mnist:1.0.2 | rest | mnist | 8080 |
+| ghcr.io/mastartseva/mlops-mnist:1.0.3 | rest | mnist | 8080 |
 
-Версия сервиса 1.0.2, версия модели 12. Для запуска опубликованной сборки используйте `docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 ghcr.io/mastartseva/mlops-mnist:1.0.2`.
+Версия сервиса 1.0.3, версия модели 12. Для запуска опубликованной сборки используйте `docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 ghcr.io/mastartseva/mlops-mnist:1.0.3`.
 
 Локальный запуск без контейнера
 
@@ -17,16 +17,16 @@ python3.14 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python -m app.model
-python -m app.serve
+uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
 Альтернативный запуск в Docker на свободном порту 8080, включая локальную сборку на Apple Silicon.
 
 ```bash
 export R=ghcr.io/mastartseva/mlops-mnist
-docker build -t $R:1.0.2 .
-docker run --rm -d --name digits-api --cpus=4 --memory=2g -p 127.0.0.1:8080:8080 $R:1.0.2
-docker image inspect -f '{{.Size}}' $R:1.0.2
+docker build -t $R:1.0.3 .
+docker run --rm -d --name digits-api --cpus=4 --memory=2g -p 127.0.0.1:8080:8080 $R:1.0.3
+docker image inspect -f '{{.Size}}' $R:1.0.3
 docker exec digits-api pip list
 ```
 
@@ -38,8 +38,8 @@ curl -fsS localhost:8080/v2/models/mnist/versions/12
 curl -fsS localhost:8080/v2/models/mnist/infer -H 'Content-Type: application/json' --data-binary @requests/infer.json
 python3 tests/api.py
 python3 scripts/load.py
-# Для Docker проверьте пять стартов с одним запросом на каждый контейнер
-python3 tests/startup.py ghcr.io/mastartseva/mlops-mnist:1.0.2
+# Для Docker проверьте время до готовности при пяти холодных стартах
+python3 tests/startup.py ghcr.io/mastartseva/mlops-mnist:1.0.3
 # Для Docker после теста
 docker stop digits-api
 ```
@@ -48,11 +48,11 @@ docker stop digits-api
 
 ## Публикация
 
-[Actions](https://github.com/mastartseva/mlops-mnist/actions) запускается при push кода в main или вручную через Run workflow. PR проходит проверки без публикации. После тестов Linux AMD64 workflow публикует новый тег через [GITHUB_TOKEN](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). Для нового релиза задайте новые номера в workflow и манифестах. Для первой публикации проверьте Packages → mlops-mnist → Package settings → Change visibility → Public. Анонимная проверка на Mac с Docker Desktop:
+[Actions](https://github.com/mastartseva/mlops-mnist/actions) запускается при push кода в main или вручную через Run workflow. PR проходит проверки без публикации. После тестов Linux AMD64 workflow публикует новый тег через [GITHUB_TOKEN](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). Для нового релиза задайте новые номера в workflow, Dockerfile и app/main.py. Для первой публикации проверьте Packages → mlops-mnist → Package settings → Change visibility → Public. Анонимная проверка на Mac с Docker Desktop:
 
 ```bash
 cfg=$(mktemp -d)
-for v in 1.0.2; do
+for v in 1.0.3; do
   docker --config "$cfg" manifest inspect ghcr.io/mastartseva/mlops-mnist:$v
 done
 ```
@@ -121,4 +121,4 @@ unset KUBECONFIG
 
 ## Сдача
 
-Передайте ссылку на репозиторий, тег ghcr.io/mastartseva/mlops-mnist:1.0.2, каталог k8s, scripts/deploy.sh, requests/infer.json и [отчёт о нагрузке](reports/load-1.0.2.md). Для демонстрации бонусов используйте verify.sh и scale.sh. Для HW2 нужны check.yaml, requests/infer.json и все файлы k8s/. [Аудит](reports/acceptance.md) отделяет локальные результаты от проверки преподавателем.
+Передайте ссылку на репозиторий, тег ghcr.io/mastartseva/mlops-mnist:1.0.3, каталог k8s, scripts/deploy.sh, requests/infer.json и [отчёт о нагрузке](reports/load-1.0.3.md). Для демонстрации бонусов используйте verify.sh и scale.sh. Для HW2 нужны check.yaml, requests/infer.json и все файлы k8s/. [Аудит](reports/acceptance.md) отделяет локальные результаты от проверки преподавателем.

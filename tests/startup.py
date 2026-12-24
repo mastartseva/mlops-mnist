@@ -1,9 +1,10 @@
-"""One host-side HTTP attempt per fresh container. Requires Docker."""
+"""Measure time to readiness, then send one inference request. Requires Docker."""
 import json
 import subprocess
 import sys
 import time
-from urllib.request import urlopen
+from pathlib import Path
+from urllib.request import Request, urlopen
 
 
 def docker(*args):
@@ -17,9 +18,22 @@ for trial in range(int(sys.argv[2]) if len(sys.argv) > 2 else 5):
         docker("start", cid)
         start = time.monotonic()
         address = docker("port", cid, "8080/tcp")
-        sent = time.monotonic() - start
-        with urlopen(f"http://{address}/v2/health/ready", timeout=10) as response:
-            assert response.status == 200 and json.load(response)["ready"] is True
-        print(f"{trial+1}: request {sent:.3f}s, ready {time.monotonic()-start:.3f}s", flush=True)
+        url = f"http://{address}/v2"
+        while True:
+            try:
+                with urlopen(url + "/health/ready", timeout=2) as response:
+                    assert json.load(response)["ready"] is True
+                break
+            except OSError:
+                if time.monotonic() - start > 10:
+                    raise
+                time.sleep(0.025)
+        ready = time.monotonic()
+        request = Request(url + "/models/mnist/infer", Path("requests/infer.json").read_bytes(),
+                          {"Content-Type": "application/json"})
+        with urlopen(request, timeout=2) as response:
+            scores = json.load(response)["outputs"][0]["data"]
+            assert len(scores) == 10 and scores.index(max(scores)) == 1
+        print(f"{trial+1}: ready {ready-start:.3f}s, infer {time.monotonic()-ready:.3f}s")
     finally:
         docker("rm", "-f", cid)

@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 from .model import load
 
 NAME = os.getenv("MODEL_NAME", "mnist")
-SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.2")
+SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.3")
 VERSION = "12"
 BASE = "/v2/models/{name}"
 V = BASE + "/versions/{version}"
@@ -47,31 +47,31 @@ def resolve(name, version):
 
 
 @app.get("/v2")
-def server():
+async def server():
     return dict(name="mnist-onnx", version=SERVICE_VERSION, extensions=[])
 
 
 @app.get("/v2/health/live")
-def live():
+async def live():
     return {"live": True}
 
 
 @app.get("/v2/health/ready")
-def ready():
+async def ready():
     resolve(NAME, VERSION)
     return {"ready": True}
 
 
 @app.get(BASE + "/ready")
 @app.get(V + "/ready")
-def model_ready(name: str, version: str = VERSION):
+async def model_ready(name: str, version: str = VERSION):
     resolve(name, version)
     return {"name": name, "ready": True}
 
 
 @app.get(BASE)
 @app.get(V)
-def metadata(name: str, version: str = VERSION):
+async def metadata(name: str, version: str = VERSION):
     _, x, y = resolve(name, version)
     return dict(name=name, versions=[VERSION], platform="onnx_onnxv1", inputs=[x], outputs=[y])
 
