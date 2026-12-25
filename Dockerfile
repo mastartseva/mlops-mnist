@@ -4,7 +4,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt && pip check
 COPY models models
 COPY app app
-ARG VERSION=1.0.3
+ARG VERSION=1.0.4
 ENV SERVICE_VERSION=$VERSION OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
 EXPOSE 8080

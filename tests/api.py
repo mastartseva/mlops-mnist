@@ -24,6 +24,7 @@ def call(path, body=None, status=200):
 service = call("")["version"]
 assert service == os.getenv("EXPECT", service)
 legacy = service in ("1.0.0", "1.1.0")
+updated = not legacy and service not in ("1.0.1", "1.0.2", "1.0.3")
 version = service if legacy else "12"
 meta = call(base)
 x, = meta["inputs"]
@@ -35,7 +36,9 @@ live = call("/health/live")
 ready = call("/health/ready")
 if not legacy:
     assert live == {"live": True}
-    assert ready == {"ready": True}
+    assert ready["ready"] is True
+    if updated:
+        assert ready["live"] is True
     assert meta["platform"] == "onnx_onnxv1"
 sample = json.load(open("requests/infer.json"))
 for path in (base, base + "/versions/" + version):
@@ -63,9 +66,26 @@ for patch in (dict(shape=[n]), dict(shape=[True, 1, 28, 28]), dict(name="other")
     call(base + "/infer", dict(inputs=[dict(valid, **patch)]), 400)
 
 
-def fuzz(seed):
+if updated:
+    with urlopen(url.removesuffix("/v2") + "/openapi.json") as response:
+        paths = json.load(response)["paths"]
+    for path in ("/v2/models/{name}/infer", "/v2/models/{name}/versions/{version}/infer"):
+        post = paths[path]["post"]
+        schema = post["requestBody"]["content"]["application/json"]["schema"]
+        assert schema["required"] == ["inputs"]
+        assert {"400", "404", "503"} <= post["responses"].keys()
+    for outputs in ([], None):
+        assert call(base + "/infer", dict(sample, outputs=outputs)) == result
+    for outputs in ({}, False, ""):
+        call(base + "/infer", dict(sample, outputs=outputs), 400)
+    for value in (1e38, -1e38, 3.4028234663852886e38):
+        reply = call(base + "/infer", dict(inputs=[dict(x, data=[value] * n)]))
+        assert all(map(math.isfinite, reply["outputs"][0]["data"]))
+
+
+def fuzz(seed, limit=100):
     rng = random.Random(seed)
-    data = [rng.uniform(-100, 100) for _ in range(n)]
+    data = [rng.uniform(-limit, limit) for _ in range(n)]
     if seed % 2:
         for d in reversed(x["shape"][1:]):
             data = [data[i:i+d] for i in range(0, len(data), d)]
@@ -82,3 +102,8 @@ with ThreadPoolExecutor(8) as pool:
     values = list(pool.map(fuzz, range(64)))
 assert values[0] == fuzz(0) and values[0] != values[1]
 print(service, "OK: health, metadata, infer, errors, 64 random requests / 8 threads")
+
+if updated:
+    for seed in range(200):
+        fuzz(seed, 3.4028234663852886e38)
+    print("200 random full-range FP32 requests OK")

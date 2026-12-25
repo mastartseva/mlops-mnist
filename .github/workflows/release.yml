@@ -9,7 +9,7 @@ permissions:
   contents: read
   packages: write
 env:
-  IMAGE: ghcr.io/mastartseva/mlops-mnist:1.0.3
+  IMAGE: ghcr.io/mastartseva/mlops-mnist:1.0.4
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -26,7 +26,7 @@ jobs:
           docker run -d --name test-api -p 127.0.0.1:8080:8080 "$IMAGE"
           trap 'docker logs --tail 10 test-api; docker rm -f test-api' EXIT
           curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/v2/health/ready
-          EXPECT=1.0.3 python3 tests/api.py
+          EXPECT=1.0.4 python3 tests/api.py
       - name: Publish verified image
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |

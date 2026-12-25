@@ -6,9 +6,9 @@ CPU-сервис для одной картинки 28×28. [Оригинал FP
 
 | Образ Linux AMD64 | Тип | Имя модели | Порт |
 |---|---|---|---|
-| ghcr.io/mastartseva/mlops-mnist:1.0.3 | rest | mnist | 8080 |
+| ghcr.io/mastartseva/mlops-mnist:1.0.4 | rest | mnist | 8080 |
 
-Версия сервиса 1.0.3, версия модели 12. Для запуска опубликованной сборки используйте `docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 ghcr.io/mastartseva/mlops-mnist:1.0.3`.
+Версия сервиса 1.0.4, версия модели 12. Для запуска опубликованной сборки используйте `docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 ghcr.io/mastartseva/mlops-mnist:1.0.4`.
 
 Локальный запуск без контейнера
 
@@ -24,9 +24,9 @@ uvicorn app.main:app --host 0.0.0.0 --port 8080
 
 ```bash
 export R=ghcr.io/mastartseva/mlops-mnist
-docker build -t $R:1.0.3 .
-docker run --rm -d --name digits-api --cpus=4 --memory=2g -p 127.0.0.1:8080:8080 $R:1.0.3
-docker image inspect -f '{{.Size}}' $R:1.0.3
+docker build -t $R:1.0.4 .
+docker run --rm -d --name digits-api --cpus=4 --memory=2g -p 127.0.0.1:8080:8080 $R:1.0.4
+docker image inspect -f '{{.Size}}' $R:1.0.4
 docker exec digits-api pip list
 ```
 
@@ -39,12 +39,14 @@ curl -fsS localhost:8080/v2/models/mnist/infer -H 'Content-Type: application/jso
 python3 tests/api.py
 python3 scripts/load.py
 # Для Docker проверьте время до готовности при пяти холодных стартах
-python3 tests/startup.py ghcr.io/mastartseva/mlops-mnist:1.0.3
+python3 tests/startup.py ghcr.io/mastartseva/mlops-mnist:1.0.4
 # Для Docker после теста
 docker stop digits-api
 ```
 
 [REST OIP](https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_rest.md) принимает Input3 FP32 [1,1,28,28] в плоском или вложенном виде. Для распознавания используйте белую цифру на чёрном фоне, интенсивности 0–1. Ответ Plus214_Output_0 FP32 [1,10] содержит логиты. Индекс максимума для примера равен 1. Запрос с id получает тот же id. Некорректный ввод даёт 400, неизвестная версия или модель 404, ошибка чтения признака 503. Проверки live и ready возвращают HTTP 200 с JSON. Сервер использует MODEL_NAME и MODEL_PATH с умолчаниями mnist и models/mnist-12.onnx.
+
+Отсутствующее поле outputs, пустой список и null возвращают все выходы. Схема запроса доступна в /openapi.json. При переполнении на экстремальных входах FP32 бесконечности заменяются границами FP32, а NaN заменяется нулём. В таких случаях результат классификации ненадёжен.
 
 ## Публикация
 
@@ -52,7 +54,7 @@ docker stop digits-api
 
 ```bash
 cfg=$(mktemp -d)
-for v in 1.0.3; do
+for v in 1.0.4; do
   docker --config "$cfg" manifest inspect ghcr.io/mastartseva/mlops-mnist:$v
 done
 ```
@@ -121,4 +123,4 @@ unset KUBECONFIG
 
 ## Сдача
 
-Передайте ссылку на репозиторий, тег ghcr.io/mastartseva/mlops-mnist:1.0.3, каталог k8s, scripts/deploy.sh, requests/infer.json и [отчёт о нагрузке](reports/load-1.0.3.md). Для демонстрации бонусов используйте verify.sh и scale.sh. Для HW2 нужны check.yaml, requests/infer.json и все файлы k8s/. [Аудит](reports/acceptance.md) отделяет локальные результаты от проверки преподавателем.
+Передайте ссылку на репозиторий, тег ghcr.io/mastartseva/mlops-mnist:1.0.4, каталог k8s, scripts/deploy.sh, requests/infer.json и [отчёт о нагрузке](reports/load-1.0.4.md). Для демонстрации бонусов используйте verify.sh и scale.sh. Для HW2 нужны check.yaml, requests/infer.json и все файлы k8s/. [Аудит](reports/acceptance.md) отделяет локальные результаты от проверки преподавателем.

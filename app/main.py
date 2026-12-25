@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 from .model import load
 
 NAME = os.getenv("MODEL_NAME", "mnist")
-SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.3")
+SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.4")
 VERSION = "12"
 BASE = "/v2/models/{name}"
 V = BASE + "/versions/{version}"
@@ -59,7 +59,7 @@ async def live():
 @app.get("/v2/health/ready")
 async def ready():
     resolve(NAME, VERSION)
-    return {"ready": True}
+    return {"live": True, "ready": True}
 
 
 @app.get(BASE + "/ready")
@@ -110,7 +110,9 @@ def predict(raw, model):
     try:
         body = json.loads(raw, parse_constant=reject_constant)
         tensor, = body["inputs"]
-        output, = body.get("outputs", [{"name": y["name"]}])
+        outputs = body.get("outputs")
+        require(outputs is None or isinstance(outputs, list))
+        output, = outputs or [{"name": y["name"]}]
         require(output["name"] == y["name"])
         for obj in (body, tensor, output):
             params = obj.get("parameters", {})
@@ -136,9 +138,8 @@ def predict(raw, model):
         raise HTTPException(503, "Feature unavailable") from None
     with np.errstate(all="ignore"):
         scores = engine.run(None, {x["name"]: a})[0]
-    require_finite = np.isfinite(scores).all()
-    if not require_finite:
-        raise HTTPException(400, "FP32 overflow")
+    # Keep the JSON response finite even when extreme FP32 inputs overflow.
+    scores = np.nan_to_num(scores)
     result = dict(model_name=NAME, model_version=VERSION,
                   outputs=[dict(y, data=scores.flatten().tolist())])
     if "id" in body:
@@ -146,7 +147,44 @@ def predict(raw, model):
     return result
 
 
-@app.post(BASE + "/infer")
-@app.post(V + "/infer")
+def array(items, size):
+    return {"type": "array", "items": items, "minItems": size, "maxItems": size}
+
+
+LIMIT = float(np.finfo(np.float32).max)
+NUMBER = {"type": "number", "minimum": -LIMIT, "maximum": LIMIT}
+PARAMETERS = {"type": "object", "additionalProperties": {
+    "anyOf": [{"type": t} for t in ("string", "number", "boolean")]}}
+INPUT = {
+    "type": "object", "required": ["name", "shape", "datatype", "data"],
+    "properties": {
+        "name": {"type": "string", "enum": ["Input3"]},
+        "shape": {"type": "array", "items": {"type": "integer"}, "enum": [[1, 1, 28, 28]]},
+        "datatype": {"type": "string", "enum": ["FP32"]},
+        "parameters": PARAMETERS,
+        "data": {"anyOf": [array(NUMBER, 784), array(array(array(array(NUMBER, 28), 28), 1), 1)]},
+    },
+}
+OUTPUT = {
+    "type": "object", "required": ["name"],
+    "properties": {"name": {"type": "string", "enum": ["Plus214_Output_0"]}, "parameters": PARAMETERS},
+}
+INFER_SCHEMA = {
+    "type": "object", "required": ["inputs"],
+    "properties": {
+        "id": {"type": "string"}, "parameters": PARAMETERS, "inputs": array(INPUT, 1),
+        "outputs": {"anyOf": [{"type": "array", "items": OUTPUT, "maxItems": 1}, {"type": "null"}]},
+    },
+}
+INFER_DOCS = {
+    "openapi_extra": {"requestBody": {"required": True, "content": {
+        "application/json": {"schema": INFER_SCHEMA}}}},
+    "responses": {400: {"description": "Invalid request"}, 404: {"description": "Unknown model or version"},
+                  503: {"description": "Service unavailable"}},
+}
+
+
+@app.post(BASE + "/infer", **INFER_DOCS)
+@app.post(V + "/infer", **INFER_DOCS)
 async def infer(request: Request, name: str, version: str = VERSION):
     return await run_in_threadpool(predict, await request.body(), resolve(name, version))
